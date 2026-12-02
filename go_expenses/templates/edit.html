@@ -1,27 +1,21 @@
 {{define "content"}}
 <h2>Редактировать расход</h2>
-
-<form action="/edit" method="POST">
+{{if .Error}}
+<p style="color: red; font-weight: bold;">Ошибка: {{.Error}}</p>
+{{end}}
+<form method="POST" action="/edit">
     <input type="hidden" name="id" value="{{.Exp.Id}}">
-
-    <label>Сумма:</label>
-    <input type="number" name="amount" value="{{.Exp.Amount}}" required>
-    
-    <label>Категория:</label>
-    <select name="category_id" required>
-        {{range .Categories}}
-            <option value="{{.Id}}" {{if eq .Id $.Exp.CategoryId}}selected{{end}}>{{.Name}}</option>
-        {{end}}
-    </select>
-
-    <label>Описание:</label>
-    <input type="text" name="description" value="{{.Exp.Description}}" required>
-    
-    <label>Дата:</label>
-    <input type="date" name="date" value="{{.Exp.Date}}" required>
-    
+    <label>Сумма: <input type="number" name="amount" value="{{.Exp.Amount}}"></label><br><br>
+    <label>Категория:
+        <select name="category_id">
+            {{range .Categories}}
+                <option value="{{.Id}}" {{if eq .Id $.Exp.CategoryId}}selected{{end}}>{{.Name}}</option>
+            {{end}}
+        </select>
+    </label><br><br>
+    <label>Описание: <input type="text" name="description" value="{{.Exp.Description}}"></label><br><br>
+    <label>Дата: <input type="date" name="date" value="{{.Exp.Date}}"></label><br><br>
     <button type="submit">Сохранить</button>
+    <a href="/">Назад</a>
 </form>
-<br>
-<a href="/">Назад</a>
 {{end}}

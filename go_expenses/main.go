@@ -9,7 +9,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
-	"uuid"
+
+	"github.com/google/uuid"
 
 	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
@@ -24,9 +25,67 @@ type contextKey string
 
 const userKey contextKey = "userID"
 
+// Обёртка над ResponseWriter чтобы запомнить HTTP-статус для логов
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// Мидлварь для логирования всех запросов (метод, путь, код ответа, время)
+func LoggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		log.Printf("%s %s -> %d (%v)", r.Method, r.URL.Path, sw.status, time.Since(start))
+	})
+}
+
+// Мидлварь для перехвата паники через recover(), чтобы сервер не падал
+func RecoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if err := recover(); err != nil {
+				log.Printf("ПАНИКА: %v", err)
+				renderError(w, 500, "Внутренняя ошибка сервера")
+			}
+		}()
+		next.ServeHTTP(swOrW(w), r)
+	})
+}
+
+func swOrW(w http.ResponseWriter) http.ResponseWriter {
+	return w
+}
+
+// Функция для вывода красивых страниц ошибок 404 и 500
+func renderError(w http.ResponseWriter, code int, msg string) {
+	w.WriteHeader(code)
+	file := "templates/500.html"
+	if code == 404 {
+		file = "templates/404.html"
+	}
+	tmpl, err := template.ParseFiles("templates/layout.html", file)
+	if err != nil {
+		http.Error(w, msg, code)
+		return
+	}
+	tmpl.ExecuteTemplate(w, "layout", struct{ Error string }{Error: msg})
+}
+
 // Мидлварь для проверки авторизации
 func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/delete" && r.URL.Path != "/edit" && r.URL.Path != "/stats" && r.URL.Path != "/api/stats/by-category" && r.URL.Path != "/api/stats/by-month" {
+			renderError(w, 404, "Страница не найдена")
+			return
+		}
+
 		cookie, err := r.Cookie("session_token")
 		if err != nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -49,7 +108,7 @@ func RegisterPage(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		tmpl, err := template.ParseFiles("templates/layout.html", "templates/register.html")
 		if err != nil {
-			http.Error(w, "Ошибка шаблона", 500)
+			renderError(w, 500, "Ошибка шаблона")
 			return
 		}
 		tmpl.ExecuteTemplate(w, "layout", nil)
@@ -61,21 +120,23 @@ func RegisterPage(w http.ResponseWriter, r *http.Request) {
 		email := r.FormValue("email")
 		password := r.FormValue("password")
 
-		if email == "" || password == "" {
-			http.Error(w, "Заполните все поля", http.StatusBadRequest)
+		if email == "" || len(password) < 4 {
+			tmpl, _ := template.ParseFiles("templates/layout.html", "templates/register.html")
+			tmpl.ExecuteTemplate(w, "layout", struct{ Error string }{Error: "Введите email и пароль (не короче 4 символов)"})
 			return
 		}
 
 		// Хешируем пароль
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
-			http.Error(w, "Ошибка хеширования", 500)
+			renderError(w, 500, "Ошибка хеширования")
 			return
 		}
 
 		err = repo.CreateUser(email, string(hashedPassword))
 		if err != nil {
-			http.Error(w, "Пользователь с таким email уже существует", http.StatusBadRequest)
+			tmpl, _ := template.ParseFiles("templates/layout.html", "templates/register.html")
+			tmpl.ExecuteTemplate(w, "layout", struct{ Error string }{Error: "Пользователь с таким email уже существует"})
 			return
 		}
 
@@ -88,7 +149,7 @@ func LoginPage(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		tmpl, err := template.ParseFiles("templates/layout.html", "templates/login.html")
 		if err != nil {
-			http.Error(w, "Ошибка шаблона", 500)
+			renderError(w, 500, "Ошибка шаблона")
 			return
 		}
 		tmpl.ExecuteTemplate(w, "layout", nil)
@@ -102,13 +163,15 @@ func LoginPage(w http.ResponseWriter, r *http.Request) {
 
 		user, err := repo.GetUserByEmail(email)
 		if err != nil {
-			http.Error(w, "Неверный логин или пароль", http.StatusUnauthorized)
+			tmpl, _ := template.ParseFiles("templates/layout.html", "templates/login.html")
+			tmpl.ExecuteTemplate(w, "layout", struct{ Error string }{Error: "Неверный логин или пароль"})
 			return
 		}
 
 		err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password))
 		if err != nil {
-			http.Error(w, "Неверный логин или пароль", http.StatusUnauthorized)
+			tmpl, _ := template.ParseFiles("templates/layout.html", "templates/login.html")
+			tmpl.ExecuteTemplate(w, "layout", struct{ Error string }{Error: "Неверный логин или пароль"})
 			return
 		}
 
@@ -147,31 +210,50 @@ func LogoutPage(w http.ResponseWriter, r *http.Request) {
 // Главная страница: обработка формы POST и вывод списка с фильтрами GET
 func MainPage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		renderError(w, 404, "Страница не найдена")
 		return
 	}
 
 	userId := r.Context().Value(userKey).(int)
 
+	var formErr string
+	var oldAmount, oldDesc, oldDate string
+	var oldCat int
+
 	// Обработка отправки формы добавления траты
 	if r.Method == http.MethodPost {
 		r.ParseForm()
-		amount, _ := strconv.Atoi(r.FormValue("amount"))
-		description := r.FormValue("description")
-		date := r.FormValue("date")
-		catID, _ := strconv.Atoi(r.FormValue("category_id"))
+		oldAmount = r.FormValue("amount")
+		oldDesc = r.FormValue("description")
+		oldDate = r.FormValue("date")
+		oldCat, _ = strconv.Atoi(r.FormValue("category_id"))
 
-		newExpense := Expense{
-			UserId:      userId,
-			Amount:      amount,
-			Description: description,
-			Date:        date,
-			CategoryId:  catID,
+		amount, err := strconv.Atoi(oldAmount)
+
+		// Валидация полей на сервере
+		if err != nil || amount <= 0 {
+			formErr = "Сумма должна быть положительным числом"
+		} else if oldCat == 0 {
+			formErr = "Выберите категорию траты"
+		} else if oldDesc == "" {
+			formErr = "Описание не может быть пустым"
+		} else if _, err := time.Parse("2006-01-02", oldDate); err != nil {
+			formErr = "Укажите корректную дату"
 		}
 
-		repo.Create(newExpense)
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
+		if formErr == "" {
+			newExpense := Expense{
+				UserId:      userId,
+				Amount:      amount,
+				Description: oldDesc,
+				Date:        oldDate,
+				CategoryId:  oldCat,
+			}
+
+			repo.Create(newExpense)
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
 	}
 
 	// Считываем параметры фильтрации из адресной строки
@@ -188,18 +270,28 @@ func MainPage(w http.ResponseWriter, r *http.Request) {
 		SelectedCat string
 		DateFrom    string
 		DateTo      string
+		Error       string
+		OldAmount   string
+		OldDesc     string
+		OldDate     string
+		OldCat      int
 	}{
 		Expenses:    expensesList,
 		Categories:  categoriesList,
 		SelectedCat: catFilter,
 		DateFrom:    fromFilter,
 		DateTo:      toFilter,
+		Error:       formErr,
+		OldAmount:   oldAmount,
+		OldDesc:     oldDesc,
+		OldDate:     oldDate,
+		OldCat:      oldCat,
 	}
 
 	// Генерация интерфейса главной страницы через шаблонизатор
 	tmpl, err := template.ParseFiles("templates/layout.html", "templates/index.html")
 	if err != nil {
-		http.Error(w, "Ошибка шаблона", 500)
+		renderError(w, 500, "Ошибка шаблона")
 		return
 	}
 
@@ -222,7 +314,7 @@ func EditPage(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
 		r.ParseForm()
 		id, _ := strconv.Atoi(r.FormValue("id"))
-		amount, _ := strconv.Atoi(r.FormValue("amount"))
+		amount, err := strconv.Atoi(r.FormValue("amount"))
 		description := r.FormValue("description")
 		date := r.FormValue("date")
 		catID, _ := strconv.Atoi(r.FormValue("category_id"))
@@ -236,6 +328,32 @@ func EditPage(w http.ResponseWriter, r *http.Request) {
 			CategoryId:  catID,
 		}
 
+		// Проверка при редактировании
+		var formErr string
+		if err != nil || amount <= 0 {
+			formErr = "Сумма должна быть больше нуля"
+		} else if description == "" {
+			formErr = "Введите описание расхода"
+		} else if _, err := time.Parse("2006-01-02", date); err != nil {
+			formErr = "Неверный формат даты"
+		}
+
+		if formErr != "" {
+			categoriesList := repo.GetCategories()
+			data := struct {
+				Exp        Expense
+				Categories []Category
+				Error      string
+			}{
+				Exp:        exp,
+				Categories: categoriesList,
+				Error:      formErr,
+			}
+			tmpl, _ := template.ParseFiles("templates/layout.html", "templates/edit.html")
+			tmpl.ExecuteTemplate(w, "layout", data)
+			return
+		}
+
 		repo.Update(exp)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -244,11 +362,16 @@ func EditPage(w http.ResponseWriter, r *http.Request) {
 	id_str := r.URL.Query().Get("id")
 	id, _ := strconv.Atoi(id_str)
 	exp := repo.GetByID(id, userId)
+	if exp.Id == 0 {
+		renderError(w, 404, "Трата не найдена")
+		return
+	}
 	categoriesList := repo.GetCategories()
 
 	data := struct {
 		Exp        Expense
 		Categories []Category
+		Error      string
 	}{
 		Exp:        exp,
 		Categories: categoriesList,
@@ -256,7 +379,7 @@ func EditPage(w http.ResponseWriter, r *http.Request) {
 
 	tmpl, err := template.ParseFiles("templates/layout.html", "templates/edit.html")
 	if err != nil {
-		http.Error(w, "Ошибка шаблона", 500)
+		renderError(w, 500, "Ошибка шаблона")
 		return
 	}
 
@@ -267,7 +390,7 @@ func EditPage(w http.ResponseWriter, r *http.Request) {
 func StatsPage(w http.ResponseWriter, r *http.Request) {
 	tmpl, err := template.ParseFiles("templates/layout.html", "templates/stats.html")
 	if err != nil {
-		http.Error(w, "Ошибка шаблона", 500)
+		renderError(w, 500, "Ошибка шаблона")
 		return
 	}
 	tmpl.ExecuteTemplate(w, "layout", nil)
@@ -306,7 +429,7 @@ func StatsByMonthAPI(w http.ResponseWriter, r *http.Request) {
 func AboutPage(w http.ResponseWriter, r *http.Request) {
 	tmpl, err := template.ParseFiles("templates/layout.html", "templates/about.html")
 	if err != nil {
-		http.Error(w, "Ошибка", 500)
+		renderError(w, 500, "Ошибка")
 		return
 	}
 	tmpl.ExecuteTemplate(w, "layout", nil)
@@ -316,6 +439,11 @@ func AboutPage(w http.ResponseWriter, r *http.Request) {
 func PingPage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("pong"))
+}
+
+// Тестовый маршрут для проверки перехвата паники (7 этап)
+func PanicTestPage(w http.ResponseWriter, r *http.Request) {
+	panic("тестовая паника для проверки recover")
 }
 
 func main() {
@@ -355,7 +483,12 @@ func main() {
 	mux.HandleFunc("/api/stats/by-month", AuthMiddleware(StatsByMonthAPI))
 	mux.HandleFunc("GET /about", AboutPage)
 	mux.HandleFunc("GET /ping", PingPage)
+	mux.HandleFunc("/panic", PanicTestPage)
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
+
+	// Оборачиваем роутер в логирование и перехват паники
+	handler := LoggingMiddleware(RecoverMiddleware(mux))
+
 	log.Println("Сервер запущен на http://localhost:8080")
-	http.ListenAndServe(":8080", mux)
+	http.ListenAndServe(":8080", handler)
 }
