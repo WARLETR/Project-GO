@@ -1,0 +1,116 @@
+{{define "content"}}
+<h2>Статистика расходов</h2>
+
+<!-- Форма выбора дат для графика по категориям -->
+<form id="catForm">
+    <h3>Траты по категориям</h3>
+    <label>С даты:</label>
+    <input type="date" id="dateFrom">
+    <label>По дату:</label>
+    <input type="date" id="dateTo">
+    <button type="submit">Показать</button>
+</form>
+
+<!-- Место под круговую диаграмму -->
+<div style="max-width: 400px; margin: 20px auto;">
+    <canvas id="catChart"></canvas>
+</div>
+
+<hr>
+
+<!-- Форма выбора года для графика по месяцам -->
+<form id="monthForm">
+    <h3>Траты по месяцам</h3>
+    <label>Год:</label>
+    <input type="number" id="yearInput" value="2026">
+    <button type="submit">Показать</button>
+</form>
+
+<!-- Место под столбчатую диаграмму -->
+<div style="margin: 20px auto;">
+    <canvas id="monthChart"></canvas>
+</div>
+
+<!-- Подключаем локальный Chart.js -->
+<script src="/static/chart.js"></script>
+<script>
+    // Переменные для хранения текущих графиков (чтобы стирать старые при обновлении)
+    let catChartObj = null;
+    let monthChartObj = null;
+
+    // Запрашиваем статистику по категориям и рисуем круг
+    function loadCatStats() {
+        const from = document.getElementById('dateFrom').value;
+        const to = document.getElementById('dateTo').value;
+
+        fetch(`/api/stats/by-category?date_from=${from}&date_to=${to}`)
+            .then(res => res.json())
+            .then(data => {
+                // Разбиваем ответ сервера на названия и суммы
+                const labels = data.map(item => item.category);
+                const totals = data.map(item => item.total);
+
+                // Удаляем прошлый график, если он уже был нарисован
+                if (catChartObj) {
+                    catChartObj.destroy();
+                }
+
+                const ctx = document.getElementById('catChart').getContext('2d');
+                catChartObj = new Chart(ctx, {
+                    type: 'pie',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: totals,
+                            backgroundColor: ['#ff6384', '#36a2eb', '#ffce56', '#4bc0c0', '#9966ff']
+                        }]
+                    }
+                });
+            });
+    }
+
+    // Запрашиваем статистику по месяцам и рисуем столбики
+    function loadMonthStats() {
+        const year = document.getElementById('yearInput').value;
+
+        fetch(`/api/stats/by-month?year=${year}`)
+            .then(res => res.json())
+            .then(data => {
+                const labels = data.map(item => item.month);
+                const totals = data.map(item => item.total);
+
+                if (monthChartObj) {
+                    monthChartObj.destroy();
+                }
+
+                const ctx = document.getElementById('monthChart').getContext('2d');
+                monthChartObj = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Сумма трат',
+                            data: totals,
+                            backgroundColor: '#36a2eb'
+                        }]
+                    }
+                });
+            });
+    }
+
+    // Перехватываем отправку форм, чтобы страница не перезагружалась
+    document.getElementById('catForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        loadCatStats();
+    });
+
+    document.getElementById('monthForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        loadMonthStats();
+    });
+
+    // Сразу грузим оба графика при открытии страницы
+    loadCatStats();
+    loadMonthStats();
+</script>
+{{end}}

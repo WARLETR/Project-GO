@@ -1,0 +1,17 @@
+{{define "content"}}
+<h2>Регистрация</h2>
+
+<form action="/register" method="POST">
+    <label>Email:</label>
+    <input type="email" name="email" required>
+
+    <label>Пароль:</label>
+    <input type="password" name="password" required>
+
+    <button type="submit">Зарегистрироваться</button>
+</form>
+
+<p style="margin-top: 15px;">
+    Уже есть аккаунт? <a href="/login">Войти</a>
+</p>
+{{end}}
