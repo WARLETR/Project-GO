@@ -1,7 +1,7 @@
 {{define "content"}}
 <h2>Редактировать расход</h2>
 {{if .Error}}
-<p style="color: red; font-weight: bold;">Ошибка: {{.Error}}</p>
+<p class="error">Ошибка: {{.Error}}</p>
 {{end}}
 <form method="POST" action="/edit">
     <input type="hidden" name="id" value="{{.Exp.Id}}">

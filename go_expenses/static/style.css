@@ -1,0 +1,131 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 24px 12px;
+    font-family: Arial, sans-serif;
+    background: #f4f7f6;
+    color: #23313a;
+}
+
+.container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 20px;
+    border-radius: 8px;
+    background: white;
+}
+
+nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+}
+
+a {
+    color: #145fa3;
+}
+
+nav a {
+    font-weight: bold;
+    text-decoration: none;
+}
+
+form {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 20px;
+    padding: 14px;
+    border-radius: 6px;
+    background: #eef2f5;
+}
+
+label > input,
+label > select {
+    display: block;
+    margin-top: 4px;
+}
+
+input,
+select,
+button {
+    width: 100%;
+    min-width: 0;
+    padding: 8px;
+    font: inherit;
+}
+
+button {
+    border: 0;
+    border-radius: 4px;
+    background: #217744;
+    color: white;
+    cursor: pointer;
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 9px;
+    border: 1px solid #dce2e6;
+    text-align: left;
+}
+
+th {
+    background: #eef2f5;
+}
+
+td {
+    overflow-wrap: anywhere;
+}
+
+.delete-form {
+    display: inline;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+}
+
+.delete-form button {
+    width: auto;
+    padding: 4px 7px;
+    background: #9b3636;
+}
+
+.error {
+    color: #a12525;
+    font-weight: bold;
+}
+
+.page-link {
+    margin-top: 15px;
+}
+
+.chart {
+    margin: 20px auto;
+}
+
+.chart-pie {
+    max-width: 400px;
+}
+
+@media (max-width: 600px) {
+    .container {
+        padding: 12px;
+    }
+
+    th,
+    td {
+        padding: 6px;
+    }
+}

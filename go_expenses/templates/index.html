@@ -1,12 +1,11 @@
 {{define "content"}}
-
 <h2>Фильтры</h2>
 <form method="GET" action="/">
     <label>Категория:
         <select name="category">
             <option value="0">Все категории</option>
             {{range .Categories}}
-                <option value="{{.Id}}" {{if eq (printf "%d" .Id) $.SelectedCat}}selected{{end}}>{{.Name}}</option>
+            <option value="{{.Id}}" {{if eq (printf "%d" .Id) $.SelectedCat}}selected{{end}}>{{.Name}}</option>
             {{end}}
         </select>
     </label>
@@ -17,43 +16,45 @@
 </form>
 
 <h2>Список моих расходов</h2>
-<table border="1" cellpadding="6">
-    <tr>
-        <th>Сумма (руб.)</th>
-        <th>Категория</th>
-        <th>Описание</th>
-        <th>Дата</th>
-        <th>Действия</th>
-    </tr>
-    {{range .Expenses}}
-    <tr>
-        <td><b>{{.Amount}}</b></td>
-        <td>{{.CategoryName}}</td>
-        <td>{{.Description}}</td>
-        <td>{{.Date}}</td>
-        <td>
-            <a href="/edit?id={{.Id}}">Изменить</a>
-            <a href="/delete?id={{.Id}}" onclick="return confirm('Удалить?')">Удалить</a>
-        </td>
-    </tr>
-    {{else}}
-    <tr>
-        <td colspan="5">Трат пока нет или ничего не найдено!</td>
-    </tr>
-    {{end}}
-</table>
+<div class="table-scroll">
+    <table>
+        <tr>
+            <th>Сумма (руб.)</th>
+            <th>Категория</th>
+            <th>Описание</th>
+            <th>Дата</th>
+            <th>Действия</th>
+        </tr>
+        {{range .Expenses}}
+        <tr>
+            <td><b>{{.Amount}}</b></td>
+            <td>{{.CategoryName}}</td>
+            <td>{{.Description}}</td>
+            <td>{{.Date}}</td>
+            <td>
+                <a href="/edit?id={{.Id}}">Изменить</a>
+                <form class="delete-form" method="POST" action="/delete"
+                      onsubmit="return confirm('Удалить расход?')">
+                    <input type="hidden" name="id" value="{{.Id}}">
+                    <button type="submit">Удалить</button>
+                </form>
+            </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="5">Трат пока нет или ничего не найдено!</td></tr>
+        {{end}}
+    </table>
+</div>
 
 <h2>Добавить новый расход</h2>
-{{if .Error}}
-<p style="color: red; font-weight: bold;">Ошибка: {{.Error}}</p>
-{{end}}
+{{if .Error}}<p class="error">Ошибка: {{.Error}}</p>{{end}}
 <form method="POST" action="/">
     <label>Сумма: <input type="number" name="amount" value="{{.OldAmount}}"></label>
     <label>Категория:
         <select name="category_id">
             <option value="0">Выберите категорию...</option>
             {{range .Categories}}
-                <option value="{{.Id}}" {{if eq .Id $.OldCat}}selected{{end}}>{{.Name}}</option>
+            <option value="{{.Id}}" {{if eq .Id $.OldCat}}selected{{end}}>{{.Name}}</option>
             {{end}}
         </select>
     </label>
@@ -61,5 +62,4 @@
     <label>Дата: <input type="date" name="date" value="{{.OldDate}}"></label>
     <button type="submit">Сохранить трату</button>
 </form>
-
 {{end}}

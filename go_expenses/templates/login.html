@@ -1,7 +1,7 @@
 {{define "content"}}
 <h2>Вход в систему</h2>
 {{if .Error}}
-<p style="color: red; font-weight: bold;">{{.Error}}</p>
+<p class="error">{{.Error}}</p>
 {{end}}
 <form action="/login" method="POST">
     <label>Email:</label>
@@ -13,7 +13,7 @@
     <button type="submit">Войти</button>
 </form>
 
-<p style="margin-top: 15px;">
+<p class="page-link">
     Нет аккаунта? <a href="/register">Зарегистрироваться</a>
 </p>
 {{end}}
